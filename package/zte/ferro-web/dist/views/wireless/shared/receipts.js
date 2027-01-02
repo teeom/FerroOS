@@ -1,4 +1,4 @@
-import{normalizeTxPayload,isTxFailed}from'../../../lib/api.js?v=b7a6afec';export function checkWirelessSave(res){const tx=normalizeTxPayload(res);if(res?.ok===false
+import{normalizeTxPayload,isTxFailed}from'../../../lib/api.js?v=cb390002';export function checkWirelessSave(res){const tx=normalizeTxPayload(res);if(res?.ok===false
 ||res?.saved===false
 ||isTxFailed(tx)
 ||['rolled_back','reverted','expired'].includes(tx?.phase)){throw new Error(tx?.detail||res?.message||res?.error||'无线配置未生效或已回滚');}

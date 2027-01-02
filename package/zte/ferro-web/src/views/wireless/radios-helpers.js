@@ -43,6 +43,7 @@ export const ENC_OPTIONS = [
   ['sae-compat', 'WPA2 / WPA3 兼容模式（Wi-Fi 7 RSN Override）'],
   ['sae-mixed', 'WPA2 / WPA3 混合（传统终端兼容）'],
   ['psk2', 'WPA2-PSK（智能家居兼容）'],
+  ['psk-mixed', 'WPA / WPA2 混合（老旧设备兼容）'],
   ['none', '开放无密码（不加密）'],
 ];
 export const MLO_ENC_OPTIONS = [

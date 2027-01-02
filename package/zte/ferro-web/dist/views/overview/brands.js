@@ -1,1 +1,1 @@
-export{renderOverviewAppIcon,renderBrandAppIcon}from'../../lib/brand-icons.js?v=b7a6afec';
+export{renderOverviewAppIcon,renderBrandAppIcon}from'../../lib/brand-icons.js?v=cb390002';

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// System Local Firmware Upgrade (.bin Chunked Upload, Precheck, Partition Tiles & Shared Flash Mutex)
+// System Local Firmware Upgrade (.bin/.itb Chunked Upload, Precheck, Partition Tiles & Shared Flash Mutex)
 
 import {
   h,
@@ -19,6 +19,13 @@ import {
 
 export function localFlashCard(ctx, ota, g, { flashLock = null, onLockChange = null } = {}) {
   const locked = isRo(ctx);
+  // Mirror of `zte_ota::board::is_disallowed_ota_image_for_topology()`: which artifact
+  // extension a board accepts depends on its flash topology. The backend stays the
+  // authority, but the picker must let the right extension through in the first place --
+  // rejecting every `.itb` made the FitblkSingleUbi boards unflashable from the UI.
+  const topo = String(ota?.flash_topology || '').toLowerCase();
+  const wantItb = topo === 'fitblk_single_ubi' || topo === 'fit_sysupgrade';
+  const fwLabel = wantItb ? '.itb' : '.bin';
   const nandRo = Boolean(g.heyang_nand_read_only_guard || ota.heyang_read_only_guard);
   const ver = fVer(ota.current_version);
   let ph = 'idle';
@@ -49,7 +56,7 @@ export function localFlashCard(ctx, ota, g, { flashLock = null, onLockChange = n
     bdg.textContent = s;
   };
   const host = stk(12);
-  const fIn = h('input', { type: 'file', accept: '.bin', style: { display: 'none' } });
+  const fIn = h('input', { type: 'file', accept: '.bin,.itb', style: { display: 'none' } });
   const clrSrv = async () => {
     try { await ctx.api.del('/api/system/ota/upload', undefined, T15); } catch (_) {}
   };
@@ -76,13 +83,20 @@ export function localFlashCard(ctx, ota, g, { flashLock = null, onLockChange = n
     const name = String(file.name || '').trim();
     const lo = name.toLowerCase();
     if (!name) { err = '无法读取所选固件文件名'; paint(); return; }
-    if (lo.endsWith('.itb') || lo.includes('transit')) {
-      err = '已拦截 .itb 过渡引导镜像，请选择正式的 *-sysupgrade.bin 升级固件。';
-      ctx.store.toast('已拦截不兼容的 .itb 镜像', 'danger');
+    if (lo.includes('transit') || lo.includes('recovery') || lo.includes('initramfs')) {
+      err = '已拦截 recovery / initramfs / transit 恢复镜像，请选择正式的 sysupgrade 固件包';
+      ctx.store.toast('已拦截恢复镜像', 'danger');
       paint();
       return;
     }
-    if (!lo.endsWith('.bin')) { err = '仅支持 .bin 格式的路由器升级固件包'; paint(); return; }
+    if (wantItb) {
+      if (!lo.endsWith('.itb')) { err = '当前闪存布局（fitblk single-UBI）需要 *-sysupgrade.itb 固件包'; paint(); return; }
+      if (!/[-_]sysupgrade\.itb$/.test(lo)) { err = '需要 *-sysupgrade.itb 固件包'; paint(); return; }
+    } else if (!lo.endsWith('.bin')) {
+      err = '仅支持 .bin 格式的路由器升级固件包';
+      paint();
+      return;
+    }
     const sz = Number(file.size || 0);
     if (sz <= 0 || sz > OTA_MAX) {
       err = sz <= 0 ? '固件文件为空' : `固件大小 ${fmtBytes(sz)} 超过 64 MiB 安全上限`;
@@ -227,10 +241,10 @@ export function localFlashCard(ctx, ota, g, { flashLock = null, onLockChange = n
       { class: 'apk-dropzone soft-panel spread' },
       stk(
         2,
-        h('strong', { class: 't-sub' }, dis ? (locked ? '回放只读模式已锁定本地升级' : onlineLocked() ? '在线升级进行中，已锁定本地刷写' : '闪存只读保护已锁定刷写') : '拖放本地 .bin 固件包至此，或点击选择文件升级'),
+        h('strong', { class: 't-sub' }, dis ? (locked ? '回放只读模式已锁定本地升级' : onlineLocked() ? '在线升级进行中，已锁定本地刷写' : '闪存只读保护已锁定刷写') : `拖放本地 ${fwLabel} 固件包至此，或点击选择文件升级`),
         hint('自动核验 SHA-256 指纹与机型分区兼容性（默认保留全部用户配置）')
       ),
-      mkB('选择本地固件 (.bin)', 'btn-primary', () => { if (!isDisabled()) fIn.click(); }, { disabled: dis })
+      mkB(`选择本地固件 (${fwLabel})`, 'btn-primary', () => { if (!isDisabled()) fIn.click(); }, { disabled: dis })
     );
     if (!dis) {
       const hl = (on) => { dz.style.borderColor = on ? 'var(--accent)' : ''; dz.style.background = on ? 'var(--accent-soft)' : ''; };
@@ -262,7 +276,7 @@ export function localFlashCard(ctx, ota, g, { flashLock = null, onLockChange = n
     )
   );
 
-  wrap = C(hd(row(8, h('h3', null, '固件分区状态与本地升级 (.bin)'), bdg), null), stk(12, partitionTiles, fIn, host));
+  wrap = C(hd(row(8, h('h3', null, `固件分区状态与本地升级 (${fwLabel})`), bdg), null), stk(12, partitionTiles, fIn, host));
   wrap._uploadBusy = () => ph !== 'idle';
   wrap._syncLockUi = () => { if (ph !== 'flashing') paint(); };
   wrap._cleanup = () => {
