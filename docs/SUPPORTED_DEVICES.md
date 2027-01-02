@@ -29,13 +29,14 @@
 
 ---
 
-## 三、Realtek 螃蟹 `RTL9617C / RTL9607DM` Taurus（4 款 · 免拆机）
+## 三、Realtek 螃蟹 `RTL9617C / RTL9607DM` Taurus（5 款 · 免拆机）
 
 | 型号 | `board_id` / Compatible | 状态 | Flash 拓扑 & `compat_version` | 日常 OTA 文件格式 | 防砖红线与说明 |
 | --- | --- | --- | --- | --- | --- |
 | **天邑 TYFZA1 2.5G (FPGA/ASIC)** | `tyfza1-2p5g` / `tyfza1-2p5g-asic` (`4ge` 变体同理) | **🧪 尝鲜版** | `fitblk_single_ubi` (`1.0`) | `*-squashfs-sysupgrade.itb` | **FPGA 与 ASIC 严禁互刷**（4 变体独立 `board_id`）；`.itb < 48 MiB` 且未压缩 `Image < 16 MiB`；支持 2.5G FTTR |
 | **友华 PT1500-H10 / H01** | `pt1500-h10-2p5g` / `pt1500-h01-2p5g` | **🧪 尝鲜版** | `fitblk_single_ubi` (`1.0`) | `*-squashfs-sysupgrade.itb` | 纯有线 2.5G 光猫（无 Wi-Fi）；仅支持 10G-EPON/XG-PON（不含旧 GPON）；`.itb < 48 MiB` |
-| **友华 PT1570-H10 / R10** | `pt1570-h10-ct-2p5g` / `pt1570-h10-cu-2p5g` / `pt1570-r10-4ge` | **🧪 尝鲜版** | `fitblk_single_ubi` (`1.0`) | `*-squashfs-sysupgrade.itb` | Wi-Fi 6 `rtw89` + WFO；USB 3.0；救砖请用 1GE LAN 口访问 `rtl9617c-uboot` Web Failsafe |
+| **友华 PT1570-R10 4GE** | `pt1570-r10-4ge` / `youhua,pt1570-r10-4ge` | **🧪 尝鲜版（实机验证）** | `fitblk_single_ubi` (`1.0`) | `*-squashfs-sysupgrade.itb` | 10G-EPON BOSA · 4×GE LAN · Wi-Fi 6（RTL8852CE + RTL8192XBE）· USB 2.0；文件名须匹配 `*-sysupgrade.itb`；详见 [PT1570-R10 4GE 支持说明](boards/youhua-pt1570-r10-4ge.md) |
+| **友华 PT1570-H10-CT / CU 2.5G** | `pt1570-h10-ct-2p5g` / `pt1570-h10-cu-2p5g` | **🧪 尝鲜版** | `fitblk_single_ubi` (`1.0`) | `*-squashfs-sysupgrade.itb` | Wi-Fi 6 `rtw89` + WFO；USB 3.0；2.5G LAN；救砖请用 1GE LAN 口访问 `rtl9617c-uboot` Web Failsafe |
 | **天邑 TYFCA1 2.5G** | `tyfca1-2p5g` / `tianyi,tyfca1-2p5g` | **🧪 尝鲜版** | `fitblk_single_ubi` (`1.0`) | `*-squashfs-sysupgrade.itb` | `RTL9607DM` GPON/EPON 双模；CPU OPP 安全上限 `1050 MHz`；2 口网口（1×2.5G + 1×1G） |
 
 ---
