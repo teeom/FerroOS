@@ -1692,6 +1692,7 @@ table inet ferro_tproxy {{\n\
     chain prerouting {{\n\
         type filter hook prerouting priority mangle; policy accept;\n\
         iifname != \"br-lan\" return\n\
+        ct direction reply return\n\
         meta mark 0xff return\n\
         meta mark & 0x0000ff00 == 0x00000300 return\n\
         meta mark & 0x0000ff00 == 0x00000200 return\n\
