@@ -2316,10 +2316,29 @@ pub fn handle_services_routes_post(
                     request_id,
                 );
             };
+            // `ipaddr` may be `option` (legacy) or `list` (OpenWrt default); read the
+            // first host address from either so the change detection below is accurate.
             let prev_ip = lan_sec
                 .get_option("ipaddr")
-                .map(|s| s.split('/').next().unwrap_or(s).trim().to_string());
-            lan_sec.set_option("ipaddr", &ipaddr);
+                .map(|s| s.split('/').next().unwrap_or(s).trim().to_string())
+                .or_else(|| {
+                    lan_sec
+                        .get_list("ipaddr")
+                        .first()
+                        .map(|s| s.split('/').next().unwrap_or(s).trim().to_string())
+                });
+            // OpenWrt writes LAN addressing as `list ipaddr` and a section may legally
+            // carry several addresses. `set_option()` only matches `UciEntry::Option`, so
+            // on a list-shaped section it would *append* an `option ipaddr` next to the
+            // existing list -- ambiguous for netifd. Replace only the first entry so any
+            // additional addresses survive, and let `set_list()` drop a stray `option`.
+            if lan_sec.get_list("ipaddr").is_empty() {
+                lan_sec.set_option("ipaddr", &ipaddr);
+            } else {
+                let mut lan_addrs = lan_sec.get_list("ipaddr");
+                lan_addrs[0] = ipaddr.clone();
+                lan_sec.set_list("ipaddr", &lan_addrs);
+            }
             lan_sec.set_option("netmask", &netmask);
             if let Some(ref opt_v) = ip6assign_norm {
                 match opt_v {
@@ -4473,6 +4492,45 @@ config dnsmasq 'guest'
         fs::create_dir_all(&empty_sys).unwrap();
         let lan_missing = resp_body(&handle_services_lan(Some(&empty_sys), &board));
         assert!(lan_missing.contains(r#""ipaddr":"""#), "{lan_missing}");
+
+        // - LAN edit on a `list ipaddr` section (OpenWrt default): the primary address
+        //   must be replaced in place, any extra address must survive, and no `option`
+        //   may be left alongside the list (ambiguous for netifd).
+        let lan_root = dir.join("lan_list");
+        let lan_tx = lan_root.join("run/zwrt/tx");
+        fs::create_dir_all(lan_root.join("etc/config")).unwrap();
+        fs::create_dir_all(&lan_tx).unwrap();
+        fs::write(
+            lan_root.join("etc/config/network"),
+            "config device\n\toption name 'br-lan'\n\toption type 'bridge'\n\tlist ports 'lan1'\n\n"
+                .to_string()
+                + "config interface 'lan'\n\toption device 'br-lan'\n\toption proto 'static'\n"
+                + "\tlist ipaddr '192.168.1.1/24'\n\tlist ipaddr '192.168.1.2/24'\n\toption ip6assign '60'\n",
+        )
+        .unwrap();
+        let r_lan = handle_services_routes_post(
+            &make_post(
+                "/api/services/routes",
+                r#"{"action":"edit_lan","ipaddr":"192.168.6.1","netmask":"255.255.255.0"}"#,
+            ),
+            &lan_tx,
+            &board,
+            "lan-list",
+        );
+        assert_eq!(r_lan.status, 200, "{}", resp_body(&r_lan));
+        let lan_cfg = fs::read_to_string(lan_root.join("etc/config/network")).unwrap();
+        assert!(
+            lan_cfg.contains("list ipaddr '192.168.6.1'"),
+            "primary address must be replaced in place: {lan_cfg}"
+        );
+        assert!(
+            lan_cfg.contains("list ipaddr '192.168.1.2/24'"),
+            "additional address must survive the edit: {lan_cfg}"
+        );
+        assert!(
+            !lan_cfg.contains("option ipaddr"),
+            "must not leave an `option ipaddr` next to the list: {lan_cfg}"
+        );
 
         // - DHCP static hostname validation, duplicate 409, odhcpd.leases, and multi-MAC GET
         assert_eq!(
