@@ -1,0 +1,14 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+# Apply the cpufreq policy saved in /etc/config/cpufreq at boot.
+#
+# Mirrors the script upstream ships in ferro-base-defaults. The Taurus image
+# does not include that package, so without this the governor stays at the
+# kernel default (`userspace`) after every reboot and the "smart scaling"
+# (schedutil) selection made in the Web UI is lost.
+START=20
+
+start() {
+	[ -x /usr/sbin/ferro-ops ] || return 1
+	/usr/sbin/ferro-ops cpufreq-apply
+}
