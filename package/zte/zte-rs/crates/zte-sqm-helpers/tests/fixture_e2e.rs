@@ -312,6 +312,13 @@ fn test_npu_status_actions_and_cli_mode() {
     assert_eq!(main_zte_npu_status(&svec(&["zte-npu-status", "set-tcp-cc", "reno"])), 0);
     let cfg = fs::read_to_string(fx.path("etc/sysctl.d/95-g100s-opt.conf")).unwrap();
     assert!(cfg.contains("# unrelated") && cfg.contains("net.ipv4.tcp_congestion_control=reno"));
+
+    // Control-plane QoS save on boards without a shipped baseline (Taurus) creates
+    // the sysctl drop-in on demand instead of failing with a missing config file.
+    fs::remove_file(fx.path("etc/sysctl.d/95-g100s-opt.conf")).unwrap();
+    assert!(zte_sqm_helpers::npu_status::runtime::apply_tcp_cc_for_qos("cubic").is_ok());
+    let cfg = fs::read_to_string(fx.path("etc/sysctl.d/95-g100s-opt.conf")).unwrap();
+    assert!(cfg.contains("net.ipv4.tcp_congestion_control=cubic"), "{cfg}");
 }
 
 #[test]

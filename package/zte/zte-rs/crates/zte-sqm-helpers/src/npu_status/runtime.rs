@@ -764,44 +764,73 @@ fn is_valid_token_ident(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-pub fn cmd_set_tcp_cc(cc: &str) -> i32 {
+fn apply_tcp_cc_inner(cc: &str, create_config: bool) -> Result<(), String> {
     if !is_valid_token_ident(cc) {
-        return 1;
+        return Err("invalid tcp congestion control".to_string());
     }
     let avail = read_sysctl("net.ipv4.tcp_available_congestion_control");
     if !avail.split_ascii_whitespace().any(|t| t == cc) {
-        eprintln!(r#"{{"ok":false,"error":"unsupported tcp congestion control"}}"#);
-        return 1;
+        return Err("unsupported tcp congestion control".to_string());
     }
     let cfg_path = resolve_path(TCP_CFG);
-    if !is_writable_regular_file(&cfg_path) {
-        return 1;
-    }
+    let existing = if cfg_path.exists() {
+        if !is_writable_regular_file(&cfg_path) {
+            return Err("tcp cc config is not writable".to_string());
+        }
+        fs::read_to_string(&cfg_path).map_err(|e| format!("read tcp cc config: {e}"))?
+    } else if create_config {
+        if let Some(parent) = cfg_path.parent() {
+            if !parent.as_os_str().is_empty() && !parent.exists() {
+                fs::create_dir_all(parent).map_err(|e| format!("create tcp cc config dir: {e}"))?;
+            }
+        }
+        String::new()
+    } else {
+        return Err("tcp cc config missing".to_string());
+    };
     let _ = write_sysctl("net.ipv4.tcp_congestion_control", cc);
     if read_sysctl("net.ipv4.tcp_congestion_control") != cc {
-        return 1;
+        return Err("apply tcp congestion control failed".to_string());
     }
-    let Ok(existing) = fs::read_to_string(&cfg_path) else {
-        return 1;
-    };
     let updated = update_sysctl_tcp_cc_conf(&existing, cc);
-    if fs::write(&cfg_path, &updated).is_err() {
-        return 1;
-    }
+    fs::write(&cfg_path, &updated).map_err(|e| format!("write tcp cc config: {e}"))?;
     let expected_line = format!("net.ipv4.tcp_congestion_control={cc}");
-    let Ok(verify) = fs::read_to_string(&cfg_path) else {
-        return 1;
-    };
+    let verify = fs::read_to_string(&cfg_path).map_err(|e| format!("verify tcp cc config: {e}"))?;
     if !verify.lines().any(|l| l == expected_line) {
-        return 1;
+        return Err("persist tcp congestion control failed".to_string());
     }
-    let mut w = JsonWriter::with_capacity(64);
-    w.begin_obj();
-    w.kv_bool("ok", true);
-    w.kv_str("tcp_cc", cc);
-    w.end_obj();
-    println!("{}", w.as_str());
-    0
+    Ok(())
+}
+
+/// Persist and apply TCP congestion control, requiring the existing baseline
+/// sysctl file (used by the `zte-npu-status set-tcp-cc` applet contract).
+pub fn apply_tcp_cc(cc: &str) -> Result<(), String> {
+    apply_tcp_cc_inner(cc, false)
+}
+
+/// Control-plane helper for boards (e.g. Realtek Taurus PT1570-R10) that never
+/// shipped the ZX279133 `95-g100s-opt.conf` baseline. Creates the baseline on
+/// demand, then applies and verifies the requested algorithm.
+pub fn apply_tcp_cc_for_qos(cc: &str) -> Result<(), String> {
+    apply_tcp_cc_inner(cc, true)
+}
+
+pub fn cmd_set_tcp_cc(cc: &str) -> i32 {
+    match apply_tcp_cc(cc) {
+        Ok(()) => {
+            let mut w = JsonWriter::with_capacity(64);
+            w.begin_obj();
+            w.kv_bool("ok", true);
+            w.kv_str("tcp_cc", cc);
+            w.end_obj();
+            println!("{}", w.as_str());
+            0
+        }
+        Err(err) => {
+            eprintln!(r#"{{"ok":false,"error":"{err}"}}"#);
+            1
+        }
+    }
 }
 
 fn write_and_verify_sysfs(abs_path: &str, val: &str) -> bool {

@@ -1477,6 +1477,26 @@ pub fn handle_security_rules_mut(
                 {
                     return Some(i);
                 }
+                // `GET /api/security/rules` exposes anonymous UCI sections using
+                // the synthetic id produced by `parse_uci_str` (`@rule[N]`, where
+                // N is the 1-based counter over anonymous sections in file order).
+                // `UciDoc` keeps those sections with `name: None`, so resolve the
+                // synthetic reference explicitly instead of failing with 404.
+                if let Some(target) = raw_id
+                    .strip_prefix("@rule[")
+                    .and_then(|s| s.strip_suffix(']'))
+                    .and_then(|s| s.parse::<usize>().ok())
+                {
+                    let mut anon_idx = 0usize;
+                    for (i, s) in doc.sections.iter().enumerate() {
+                        if s.name.is_none() {
+                            anon_idx += 1;
+                            if s.stype == "rule" && anon_idx == target {
+                                return Some(i);
+                            }
+                        }
+                    }
+                }
                 return doc.sections.iter().position(|s| {
                     s.stype == "rule" && s.get_option("name") == Some(raw_id.as_str())
                 });
@@ -3191,6 +3211,33 @@ config redirect 'ferro_dmz_tcp_2'
         );
         let staged_rules = resp_body(&handle_security_rules_get(Some(&sysroot), &state, &board));
         assert!(staged_rules.contains(r#""id":"keep_star","name":"keep_star","src":"lan","dest":"*","proto":"icmpv6","family":"ipv6""#), "{staged_rules}");
+
+        // Editing an anonymous firewall rule using the synthetic `@rule[N]` id
+        // emitted by GET must resolve to the existing section (no 404, no duplicate).
+        let anon_fw = format!(
+            "{}\nconfig zone 'lan'\n\toption name 'lan'\n\toption input 'ACCEPT'\n\toption output 'ACCEPT'\n\toption forward 'ACCEPT'\n\nconfig rule\n\toption name 'Anon-Edit'\n\toption src 'wan'\n\toption proto 'tcp'\n\toption dest_port '1234'\n\toption target 'ACCEPT'\n",
+            fs::read_to_string(sysroot.join("etc/config/firewall")).unwrap()
+        );
+        fs::write(sysroot.join("etc/config/firewall"), &anon_fw).unwrap();
+        let anon_rules = resp_body(&handle_security_rules_get(Some(&sysroot), &state, &board));
+        assert!(anon_rules.contains(r#""id":"@rule[2]","name":"Anon-Edit""#), "{anon_rules}");
+        let uci_state = sysroot.join("run/zwrt/tx");
+        fs::create_dir_all(&uci_state).unwrap();
+        let edit_anon = handle_security_rules_mut(
+            &make_post(
+                "/api/security/rules",
+                r#"{"action":"edit","id":"@rule[2]","name":"Anon-Edit-2","src":"wan","dest":"","proto":"tcp","family":"","dest_port":"4321","target":"ACCEPT","enabled":true}"#,
+            ),
+            &uci_state,
+            &board,
+            false,
+            "rule-edit-anon",
+        );
+        assert_eq!(edit_anon.status, 200, "{}", resp_body(&edit_anon));
+        let edited_fw = fs::read_to_string(sysroot.join("etc/config/firewall")).unwrap();
+        assert!(edited_fw.contains("option name 'Anon-Edit-2'"), "{edited_fw}");
+        assert!(edited_fw.contains("option dest_port '4321'"), "{edited_fw}");
+        assert_eq!(edited_fw.matches("option name 'Anon-Edit-2'").count(), 1, "{edited_fw}");
 
         // 4. DMZ port exclusion coverage: TCP excludes 22, 80, 443; UDP excludes 68.
         let mut tcp_seen = vec![0u8; 65536];

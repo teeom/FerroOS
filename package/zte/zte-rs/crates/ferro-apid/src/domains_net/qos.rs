@@ -642,24 +642,13 @@ pub fn handle_traffic_qos_set(
             spawn_detached("/usr/sbin/zte-lowlat", &["set-aql", aql]);
         }
         if let Some(ref cc) = tcp_cc_opt {
-            match crate::live_hw::run_cmd_capture_timeout(
-                "/usr/sbin/zte-npu-status",
-                &["set-tcp-cc", cc],
-                5000,
-            ) {
-                Ok((0, _, _)) => {}
-                Ok((rc, _, stderr)) => {
-                    let detail = stderr.trim();
-                    let msg = if detail.is_empty() {
-                        format!("zte-npu-status set-tcp-cc {cc} exited {rc}")
-                    } else {
-                        format!("zte-npu-status set-tcp-cc {cc} exited {rc}: {detail}")
-                    };
-                    return HttpResponse::error_json(500, "SYSCTL_APPLY_ERROR", &msg, request_id);
-                }
-                Err(e) => {
-                    return HttpResponse::error_json(500, "SYSCTL_APPLY_ERROR", &e, request_id);
-                }
+            // Apply in-process instead of spawning `/usr/sbin/zte-npu-status`.
+            // That helper belongs to the optional ZX279133 SQM runtime and is not
+            // installed on RTL9617C / Taurus, where its absence used to make every
+            // QoS save fail even for the supported `reno` / `cubic` algorithms.
+            if let Err(detail) = zte_sqm_helpers::npu_status::runtime::apply_tcp_cc_for_qos(cc) {
+                let msg = format!("set-tcp-cc {cc} failed: {detail}");
+                return HttpResponse::error_json(500, "SYSCTL_APPLY_ERROR", &msg, request_id);
             }
         }
         // Only clear local staging TSV after live UCI commit succeeds (never write TSV beforehand).

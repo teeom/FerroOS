@@ -97,6 +97,7 @@ define Package/zte-core/install
 	$(LN) /usr/sbin/zte-core $(1)/sbin/zwrt-core
 	$(foreach app,$(call core_links,sbin),$(LN) zte-core $(1)/usr/sbin/$(app);)
 	$(foreach app,$(call core_links,libexec),$(LN) ../sbin/zte-core $(1)/usr/libexec/$(app);)
+	$(if $(filter y,$(CONFIG_TARGET_taurus) $(CONFIG_TARGET_rtl9617c)),$(LN) zte-core $(1)/usr/sbin/zte-npu-status)
 	$(INSTALL_DIR) $(1)/etc/init.d $(1)/usr/share/zte-ota/keys
 	python3 -c 'import re, sys; sys.exit(0 if re.fullmatch(r"[0-9a-f]{40}", sys.argv[1]) else 1)' "$(ZWRT_BUILD_ID)"
 	printf '%s\n' "$(ZWRT_BUILD_ID)" > $(1)/etc/zwrt_build
